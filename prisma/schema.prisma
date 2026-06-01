@@ -1,0 +1,241 @@
+// This is the Prisma schema for the Stayo Hotel Management System
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── ENUMS ──────────────────────────────────────────────────
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  FRONT_DESK
+  HOUSEKEEPING
+}
+
+enum RoomStatus {
+  AVAILABLE
+  OCCUPIED
+  DIRTY
+  OUT_OF_ORDER
+}
+
+enum ReservationStatus {
+  CONFIRMED
+  CHECKED_IN
+  CHECKED_OUT
+  CANCELLED
+  NO_SHOW
+}
+
+enum ReservationSource {
+  DIRECT
+  BOOKING_COM
+  AIRBNB
+  WALK_IN
+  PHONE
+}
+
+enum FolioItemType {
+  ROOM
+  FOOD
+  BEVERAGE
+  SERVICE
+  OTHER
+}
+
+enum InvoiceStatus {
+  PENDING
+  PAID
+  PARTIALLY_PAID
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  DONE
+}
+
+enum TaskPriority {
+  LOW
+  NORMAL
+  HIGH
+}
+
+// ─── MODELS ─────────────────────────────────────────────────
+
+model Hotel {
+  id        String   @id @default(uuid())
+  name      String
+  address   String
+  city      String
+  country   String
+  timezone  String   @default("UTC")
+  currency  String   @default("EUR")
+  createdAt DateTime @default(now())
+
+  users             User[]
+  roomTypes         RoomType[]
+  rooms             Room[]
+  guests            Guest[]
+  reservations      Reservation[]
+  housekeepingTasks HousekeepingTask[]
+
+  @@map("hotels")
+}
+
+model User {
+  id           String   @id @default(uuid())
+  hotelId      String
+  name         String
+  email        String
+  passwordHash String
+  role         UserRole @default(FRONT_DESK)
+  createdAt    DateTime @default(now())
+
+  hotel              Hotel              @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  housekeepingTasks  HousekeepingTask[]
+
+  @@unique([email, hotelId])
+  @@index([hotelId])
+  @@index([email])
+  @@map("users")
+}
+
+model RoomType {
+  id           String  @id @default(uuid())
+  hotelId      String
+  name         String
+  description  String?
+  basePrice    Float
+  maxOccupancy Int
+  amenities    Json    @default("[]")
+
+  hotel Hotel  @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  rooms Room[]
+
+  @@index([hotelId])
+  @@map("room_types")
+}
+
+model Room {
+  id         String     @id @default(uuid())
+  hotelId    String
+  roomTypeId String
+  number     String
+  floor      Int
+  status     RoomStatus @default(AVAILABLE)
+  notes      String?
+
+  hotel             Hotel              @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  roomType          RoomType           @relation(fields: [roomTypeId], references: [id], onDelete: Cascade)
+  reservations      Reservation[]
+  housekeepingTasks HousekeepingTask[]
+
+  @@unique([hotelId, number])
+  @@index([hotelId])
+  @@index([hotelId, status])
+  @@map("rooms")
+}
+
+model Guest {
+  id          String   @id @default(uuid())
+  hotelId     String
+  firstName   String
+  lastName    String
+  email       String?
+  phone       String?
+  nationality String?
+  idNumber    String?
+  createdAt   DateTime @default(now())
+
+  hotel        Hotel         @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  reservations Reservation[]
+
+  @@index([hotelId])
+  @@index([hotelId, email])
+  @@index([hotelId, lastName])
+  @@map("guests")
+}
+
+model Reservation {
+  id          String            @id @default(uuid())
+  hotelId     String
+  guestId     String
+  roomId      String
+  checkIn     DateTime
+  checkOut    DateTime
+  status      ReservationStatus @default(CONFIRMED)
+  adults      Int               @default(1)
+  children    Int               @default(0)
+  source      ReservationSource @default(DIRECT)
+  totalAmount Float
+  notes       String?
+  createdAt   DateTime          @default(now())
+
+  hotel      Hotel       @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  guest      Guest       @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  room       Room        @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  folioItems FolioItem[]
+  invoice    Invoice?
+
+  @@index([hotelId])
+  @@index([hotelId, status])
+  @@index([hotelId, checkIn, checkOut])
+  @@map("reservations")
+}
+
+model FolioItem {
+  id            String       @id @default(uuid())
+  reservationId String
+  description   String
+  amount        Float
+  type          FolioItemType @default(OTHER)
+  createdAt     DateTime     @default(now())
+
+  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+
+  @@index([reservationId])
+  @@map("folio_items")
+}
+
+model Invoice {
+  id            String        @id @default(uuid())
+  reservationId String        @unique
+  totalAmount   Float
+  paidAmount    Float         @default(0)
+  status        InvoiceStatus @default(PENDING)
+  issuedAt      DateTime      @default(now())
+  paidAt        DateTime?
+
+  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+
+  @@index([reservationId])
+  @@map("invoices")
+}
+
+model HousekeepingTask {
+  id          String       @id @default(uuid())
+  hotelId     String
+  roomId      String
+  assignedTo  String?
+  status      TaskStatus   @default(PENDING)
+  priority    TaskPriority @default(NORMAL)
+  notes       String?
+  scheduledAt DateTime     @default(now())
+  completedAt DateTime?
+
+  hotel    Hotel @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  room     Room  @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  assignee User? @relation(fields: [assignedTo], references: [id], onDelete: SetNull)
+
+  @@index([hotelId])
+  @@index([hotelId, status])
+  @@index([roomId])
+  @@map("housekeeping_tasks")
+}
